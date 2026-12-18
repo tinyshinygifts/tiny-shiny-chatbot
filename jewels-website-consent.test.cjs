@@ -1,0 +1,10 @@
+const a=require('./jewels-website-consent.cjs');const assert=require('node:assert/strict');const {createHmac}=require('node:crypto');
+(async()=>{const now=Date.now(),req={phone:'9000012345',consent:true,consentVersion:'jewels-wa-website-v1'};assert.equal(a.websiteSubmission({...req,consent:false},now),null);assert.equal(a.websiteSubmission({...req,website:'spam'},now),null);const good=a.websiteSubmission(req,now);assert.equal(good.phone,'+919000012345');
+const config={shop:'test.myshopify.com',prefix:'/apps/jewels-consent',secret:'fake-testing-value'};
+const temp=new URLSearchParams({shop:config.shop,logged_in_customer_id:'',path_prefix:config.prefix,timestamp:String(Math.floor(now/1000))});
+const canonical=[...temp.entries()].map(([k,v])=>k+'='+v).sort().join('');temp.set('signature',createHmac('sha256',config.secret).update(canonical).digest('hex'));
+const url='/test?'+temp.toString();assert(a.verifiedProxy(url,config,now));assert(!a.verifiedProxy(url+'&shop=other',config,now));assert(!a.verifiedProxy(url,config,now+121000));assert(!a.verifiedProxy(url,config,now-121000));
+const created=await a.saveWebsite(good,async(q,v)=>{if(q.startsWith('query'))return{customers:{nodes:[]}};assert.equal(v.input.phone,good.phone);assert.equal(v.input.whatsAppMarketingConsent.optInLevel,'SINGLE_OPT_IN');return{customerCreate:{userErrors:[],customer:{id:'test-id',defaultPhoneNumber:{whatsAppMarketingConsent:{state:'SUBSCRIBED'}}}}};});assert.equal(created,'test-id');
+await assert.rejects(a.saveWebsite(good,async(q)=>{assert(q.startsWith('query'));return{customers:{nodes:[{id:'test-id',defaultPhoneNumber:{phoneNumber:good.phone,whatsAppMarketingConsent:{state:'UNSUBSCRIBED'}}}]}};}),/opt-out/);
+console.log('Pass: explicit checkbox, shop signature, expiry, Shopify write shape, and existing opt-out. No network or messaging.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1300,6 +1300,15 @@ async function shopifyFetch(pathAndQuery, options = {}) {
   const json = await response.json().catch(() => ({}));
   return { ok: response.ok, status: response.status, json };
 }
+require('./jewels-consent-route.cjs').registerJewelsConsent(app, {getConfig:()=> {
+  const env=readEnvFile();
+  return {
+    enabled: process.env.JEWELS_WEBSITE_CONSENT_ENABLED === 'true',
+    shop: normalizeShopDomain(env.SHOPIFY_STORE_DOMAIN || process.env.SHOPIFY_STORE_DOMAIN),
+    token: String(env.SHOPIFY_ADMIN_ACCESS_TOKEN || process.env.SHOPIFY_ADMIN_ACCESS_TOKEN || '').trim(),
+    proxySecret: String(process.env.SHOPIFY_CLIENT_SECRET || env.SHOPIFY_CLIENT_SECRET || '').trim()
+  };
+}});
 function simplifyOrder(order = {}) {
   const fulfillments = order.fulfillments || [];
   const tracking = fulfillments.flatMap(f => (f.tracking_numbers || []).map((n, i) => ({
