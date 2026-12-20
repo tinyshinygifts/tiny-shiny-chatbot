@@ -42,7 +42,8 @@ const lookup='query ByPhone($filter: String!) { customers(first: 3, query: $filt
 const lookupProfile='query ByPhoneAndEmail($filter: String!) { customers(first: 3, query: $filter) { nodes { id defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber whatsAppMarketingConsent { state updatedAt } } } } }';
 const update='mutation SaveConsent($input: CustomerWhatsAppMarketingConsentUpdateInput!) { customerWhatsAppMarketingConsentUpdate(input: $input) { userErrors { code } customerPhoneNumber { phoneNumber whatsAppMarketingConsent { state } } } }';
 const create='mutation SaveNew($input: CustomerInput!) { customerCreate(input: $input) { userErrors { field } customer { id defaultPhoneNumber { phoneNumber whatsAppMarketingConsent { state } } } } }';
-async function saveWebsite(submission, graphql){
+async function saveWebsite(submission, graphql, {returnOutcome=false}={}){
+  const outcome=(id,newOptIn)=>returnOutcome?{id,newOptIn}:id;
   if(!submission||phoneOf(submission.phone)!==submission.phone||!Number.isFinite(Date.parse(submission.grantedAt)))throw new Error('Valid consent required');
   const {phone,grantedAt,profile}=submission;
   const findExact=async()=>{
@@ -57,20 +58,20 @@ async function saveWebsite(submission, graphql){
   if(!customer){
     const data=await graphql(create,{input:{phone,whatsAppMarketingConsent:consent,...(profile??{})}});
     const payload=data?.customerCreate;
-    if(Array.isArray(payload?.userErrors)&&!payload.userErrors.length&&payload?.customer?.defaultPhoneNumber?.whatsAppMarketingConsent?.state==='SUBSCRIBED')return payload.customer.id;
+    if(Array.isArray(payload?.userErrors)&&!payload.userErrors.length&&payload?.customer?.defaultPhoneNumber?.whatsAppMarketingConsent?.state==='SUBSCRIBED')return outcome(payload.customer.id,true);
     customer=await findExact();
     if(!customer)throw new Error('Shopify rejected customer creation');
   }
   // A public marketing form cannot rewrite an existing identity, or merge phone/email mismatches.
   if(profile&&cleanEmail(customer.defaultEmailAddress?.emailAddress)!==profile.email)throw new Error('Existing profile conflict');
   const prior=customer.defaultPhoneNumber.whatsAppMarketingConsent;
-  if(prior?.state==='SUBSCRIBED')return customer.id;
+  if(prior?.state==='SUBSCRIBED')return outcome(customer.id,false);
   if(prior?.state==='UNSUBSCRIBED')throw new Error('Previous opt-out requires separately verified re-subscription');
   if(prior?.updatedAt&&Date.parse(prior.updatedAt)>Date.parse(grantedAt))throw new Error('A newer consent choice already exists');
   const data=await graphql(update,{input:{customerId:customer.id,whatsAppMarketingConsent:consent}});
   const payload=data?.customerWhatsAppMarketingConsentUpdate;
   if(!Array.isArray(payload?.userErrors)||payload.userErrors.length||payload?.customerPhoneNumber?.whatsAppMarketingConsent?.state!=='SUBSCRIBED')throw new Error('Shopify rejected consent update');
-  return customer.id;
+  return outcome(customer.id,true);
 }
 
 module.exports={phoneOf,verifiedProxy,websiteSubmission,saveWebsite};
