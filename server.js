@@ -998,7 +998,7 @@ function whatsappTemplateBody(to, templateName, lang, components = []) {
   return body;
 }
 function textParam(value) { return { type: 'text', text: String(value ?? '') }; }
-async function postWhatsApp(body) {
+async function postWhatsApp(body, { signal } = {}) {
   const env = readEnvFile();
   const token = String(process.env.WHATSAPP_CLOUD_TOKEN || env.WHATSAPP_CLOUD_TOKEN || '').trim();
   const savedPhoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_PHONE_NUMBER_ID || '').replace(/\D/g, '');
@@ -1006,7 +1006,7 @@ async function postWhatsApp(body) {
   if (!token || token.includes('...') || token.includes('*') || !savedPhoneNumberId) {
     return { ok: false, skipped: true, reason: 'WhatsApp Cloud token or Phone Number ID missing. Paste full token once, click Save Settings, then test again.' };
   }
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body), signal });
   const json = await response.json().catch(() => ({}));
   const whatsappMessageId = json?.messages?.[0]?.id || json?.messages?.[0]?.message_status || '';
   return { ok: response.ok, status: response.status, json, whatsappMessageId, request: { to: body.to, type: body.type, template: body.template?.name || '', components: body.template?.components?.map(c => ({ type:c.type, parameters:(c.parameters||[]).map(p => p.type) })) || [] } };
@@ -1300,7 +1300,15 @@ async function shopifyFetch(pathAndQuery, options = {}) {
   const json = await response.json().catch(() => ({}));
   return { ok: response.ok, status: response.status, json };
 }
-require('./jewels-consent-route.cjs').registerJewelsConsent(app, {getConfig:()=> {
+const jewelsWelcome = require('./jewels-welcome-dispatch.cjs').createWelcomeDispatch({
+  getMode:()=>process.env.JEWELS_WELCOME_MODE,
+  getTestPhone:()=>process.env.JEWELS_WELCOME_TEST_PHONE,
+  blocked:isOptedOut,
+  configured:()=>metaTemplateTokenAndWaba().wabaId==='569642752433746',
+  ledger:()=>mongoReady&&mongoClient?mongoClient.db(mongoDbName).collection('jewels_website_welcome'):null,
+  send:async (phone)=>postWhatsApp(whatsappTemplateBody(phone,'jewels_website_welcome','en'),{signal:AbortSignal.timeout(8000)})
+});
+require('./jewels-consent-route.cjs').registerJewelsConsent(app, {welcome:jewelsWelcome,getConfig:()=> {
   const env=readEnvFile();
   return {
     enabled: process.env.JEWELS_WEBSITE_CONSENT_ENABLED === 'true',
