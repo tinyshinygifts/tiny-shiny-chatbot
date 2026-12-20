@@ -5,7 +5,7 @@ const {saveWebsite,verifiedProxy,websiteSubmission}=require('./jewels-website-co
 const origin='https://jewels.tinyshinygifts.com';
 const prefix='/apps/jewels-consent';
 const shopPattern=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
-function registerJewelsConsent(app,{getConfig,fetcher=globalThis.fetch,clock=Date.now}){
+function registerJewelsConsent(app,{getConfig,fetcher=globalThis.fetch,clock=Date.now,welcome=null}){
   // Bounded throttling for this single-instance service. No raw numbers or IPs are retained here.
   const attempts=new Map();
   const hour=3600000;
@@ -43,7 +43,16 @@ function registerJewelsConsent(app,{getConfig,fetcher=globalThis.fetch,clock=Dat
       if(!upstream.ok||body?.errors?.length||!body?.data)throw new Error('Shopify consent request failed');
       return body.data;
     }
-    try{await saveWebsite(submission,gql);return res.json({ok:true});}
+    try{
+      if(submission.profile&&welcome?.blocked(submission.phone))return fail(409,'previous_opt_out');
+      const result=await saveWebsite(submission,gql,{returnOutcome:true});
+      if(submission.profile&&result.newOptIn&&welcome) {
+        // Keep the signup successful if the independent outbound message fails.
+        void Promise.resolve().then(()=>welcome.send({phone:submission.phone,customerId:result.id,shop:cfg.shop}))
+          .catch(()=>console.warn('Jewels welcome dispatch failed'));
+      }
+      return res.json({ok:true});
+    }
     catch(err){if(err.message==='Previous opt-out requires separately verified re-subscription')return fail(409,'previous_opt_out');
       if(err.message==='Existing profile conflict')return fail(409,'details_not_saved');
       return fail(503,'unavailable');}
