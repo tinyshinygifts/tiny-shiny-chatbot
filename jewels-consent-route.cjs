@@ -27,7 +27,7 @@ function registerJewelsConsent(app,{getConfig,fetcher=globalThis.fetch,clock=Dat
     const sentOrigin=req.get('Origin');
     const forwardedHost=req.get('X-Forwarded-Host');
     if((sentOrigin&&sentOrigin!==origin)||(forwardedHost&&forwardedHost!==new URL(origin).host&&forwardedHost!==cfg.shop))return fail(403,'invalid_request');
-    if(!req.is('application/json')||Array.isArray(req.body)||!req.body||Object.keys(req.body).some(k=>!['phone','consent','consentVersion','website'].includes(k))||JSON.stringify(req.body).length>512)return fail(400,'invalid_request');
+    if(!req.is('application/json')||Array.isArray(req.body)||!req.body||Object.keys(req.body).some(k=>!['phone','consent','consentVersion','website','firstName','lastName','email'].includes(k))||JSON.stringify(req.body).length>1200)return fail(400,'invalid_request');
     const submission=websiteSubmission(req.body,now);
     if(!submission)return fail(400,'consent_required');
     const h=s=>createHmac('sha256',cfg.proxySecret).update('jewels-rate-v1:'+s).digest('hex');
@@ -45,6 +45,7 @@ function registerJewelsConsent(app,{getConfig,fetcher=globalThis.fetch,clock=Dat
     }
     try{await saveWebsite(submission,gql);return res.json({ok:true});}
     catch(err){if(err.message==='Previous opt-out requires separately verified re-subscription')return fail(409,'previous_opt_out');
+      if(err.message==='Existing profile conflict')return fail(409,'details_not_saved');
       return fail(503,'unavailable');}
   });
 }
